@@ -41,6 +41,7 @@ from ummanu.host import (
     LiveHostSource,
     PlannedResource,
     SystemdLayout,
+    _CmdResult as CmdResult,
     build_plan,
     component_enabled,
     load_managed_manifest,
@@ -48,9 +49,6 @@ from ummanu.host import (
     manifest_text,
     plan_changes,
     strict_manifest,
-)
-from ummanu.host import (
-    _CmdResult as CmdResult,
 )
 from ummanu.host_apply import ApplyInputs, apply_host
 from ummanu.installation import materialize as installation_materialize
@@ -652,7 +650,7 @@ class UpgradeStepTests(unittest.TestCase):
 
         The same instance config, read from the instance directory, reports the checkout as present;
         read from an unrelated directory it reports `host.projects_root is not a directory`, even
-        though nothing about the instance changed (ummanu-950).
+        though nothing about the instance changed.
         """
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

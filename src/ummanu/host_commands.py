@@ -17,13 +17,9 @@ from ummanu.host import (
     build_plan,
     foreign_units,
     load_managed_manifest,
+    manifest_text as _manifest_text,
     plan_changes,
     plan_input_errors,
-)
-from ummanu.host import (
-    manifest_text as _manifest_text,
-)
-from ummanu.host import (
     strict_manifest as _strict_manifest,
 )
 from ummanu.host_apply import resolve_installed_packaged, resolve_runtime_owner

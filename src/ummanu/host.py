@@ -552,18 +552,6 @@ class CollectResult:
     errors: dict[str, str] = field(default_factory=dict)
 
 
-def _project_name(binding: dict[str, Any]) -> str:
-    """Pick the host-facing name of a project binding."""
-    repo = binding.get("repo")
-    if isinstance(repo, str) and "/" in repo:
-        name = PurePosixPath(repo).name
-        name = name.removesuffix(".git")
-        if name:
-            return name
-    identifier = binding.get("id")
-    return identifier if isinstance(identifier, str) else ""
-
-
 def _str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -580,6 +568,18 @@ def _anchor(value: str, base: Path | None) -> str:
         return value
     candidate = Path(value).expanduser()
     return str(candidate if candidate.is_absolute() else Path(base) / candidate)
+
+
+def _project_name(binding: dict[str, Any]) -> str:
+    """Pick the host-facing name of a project binding."""
+    repo = binding.get("repo")
+    if isinstance(repo, str) and "/" in repo:
+        name = PurePosixPath(repo).name
+        name = name.removesuffix(".git")
+        if name:
+            return name
+    identifier = binding.get("id")
+    return identifier if isinstance(identifier, str) else ""
 
 
 def build_expectations(
@@ -943,19 +943,23 @@ class LiveHostSource(HostSource):
         if expected.project_error:
             return set(), expected.project_error
         root = expected.projects_root
+        path = Path(root).expanduser() if root else None
         actual: set[str] = set()
         for project in expected.projects:
+            # A bare project name (the upgrade path's build_expectations) is anchored at
+            # projects_root instead of stat'd relative to the process cwd; an already
+            # absolute project path (doctor's) passes through the join unchanged.
+            candidate = path / project if path is not None else Path(project)
             try:
-                mode = Path(project).stat().st_mode
+                mode = candidate.stat().st_mode
             except FileNotFoundError:
                 continue
             except (OSError, RuntimeError):
                 return set(), "expected project checkout path could not be inspected"
             if stat.S_ISDIR(mode):
                 actual.add(project)
-        if not root:
+        if path is None:
             return (actual, "host.projects_root not set") if expected.projects else (actual, "")
-        path = Path(root).expanduser()
         if not path.is_dir():
             # Never echo the configured value: it comes from private instance
             # config and could carry a secret-like path. Name the field only.

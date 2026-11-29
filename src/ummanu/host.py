@@ -570,11 +570,24 @@ def _str_list(value: Any) -> list[str]:
     return [item for item in value if isinstance(item, str) and item]
 
 
+def _anchor(value: str, base: Path | None) -> str:
+    """Root a configured relative path at ``base`` (the instance directory), never at the cwd.
+
+    Mirrors ``config._configured_data_dir``: an already-absolute value is left alone, and a missing
+    ``base`` leaves a relative value exactly as configured, for callers that have none to give.
+    """
+    if not value or base is None:
+        return value
+    candidate = Path(value).expanduser()
+    return str(candidate if candidate.is_absolute() else Path(base) / candidate)
+
+
 def build_expectations(
     bindings: Iterable[dict[str, Any]],
     host: dict[str, Any],
     *,
     availability: ProjectAvailability = ProjectAvailability(),
+    instance_dir: Path | None = None,
 ) -> Expectations:
     """Derive expected resource names from bindings and the instance ``host`` block."""
     host = host if isinstance(host, dict) else {}
@@ -593,17 +606,21 @@ def build_expectations(
         for name in (_project_name(binding),)
         if name
     }
+    root = host.get("projects_root", "") if isinstance(host.get("projects_root"), str) else ""
     return Expectations(
         projects=projects,
         dormant_projects=dormant - projects,
         units=set(_str_list(host.get("units"))),
         unit_prefix=host.get("unit_prefix", "") if isinstance(host.get("unit_prefix"), str) else "",
-        projects_root=host.get("projects_root", "") if isinstance(host.get("projects_root"), str) else "",
+        projects_root=_anchor(root, instance_dir),
     )
 
 
-def _normalized_repo_path(repo: str) -> str:
-    return str(Path(repo).expanduser().resolve(strict=False))
+def _normalized_repo_path(repo: str, base: Path | None = None) -> str:
+    candidate = Path(repo).expanduser()
+    if base is not None and not candidate.is_absolute():
+        candidate = Path(base) / candidate
+    return str(candidate.resolve(strict=False))
 
 
 def unit_runtime_expectations(
@@ -629,25 +646,28 @@ def build_doctor_expectations(
     *,
     packaged: Iterable[PackagedUnit] | None = None,
     data_dir: Path | None = None,
+    instance_dir: Path | None = None,
 ) -> Expectations:
     """Derive doctor parity from reconcile's canonical desired state."""
     bindings = list(bindings)
     host = instance.get("host", {}) if isinstance(instance, dict) else {}
     host = host if isinstance(host, dict) else {}
+    root = host.get("projects_root", "") if isinstance(host.get("projects_root"), str) else ""
     projects: set[str] = set()
     dormant: set[str] = set()
     foreign: set[str] = set()
     project_error = ""
     for name in _str_list(host.get("foreign_projects")):
         try:
-            foreign.add(_normalized_repo_path(str(Path(host["projects_root"]).expanduser() / name)))
+            foreign.add(_normalized_repo_path(str(Path(_anchor(root, instance_dir)).expanduser() / name)))
         except (OSError, RuntimeError):
             project_error = "foreign project checkout path could not be normalized"
     for binding in bindings:
         if not isinstance(binding, dict) or not isinstance(binding.get("repo"), str):
             continue
         try:
-            (dormant if binding_disabled(binding) else projects).add(_normalized_repo_path(binding["repo"]))
+            path = _normalized_repo_path(binding["repo"], instance_dir)
+            (dormant if binding_disabled(binding) else projects).add(path)
         except (OSError, RuntimeError):
             # A symlink loop or unreadable binding path is not evidence that the
             # checkout is absent. Leave this kind unavailable for doctor.
@@ -662,7 +682,7 @@ def build_doctor_expectations(
         projects=projects,
         units=units,
         unit_prefix=prefix,
-        projects_root=host.get("projects_root", "") if isinstance(host.get("projects_root"), str) else "",
+        projects_root=_anchor(root, instance_dir),
         foreign_units=foreign_units(host),
         unit_runtime=unit_runtime_expectations(desired, packaged),
         project_error=project_error,
